@@ -207,8 +207,16 @@ function SowdaApp() {
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('সফলভাবে লগইন হয়েছে।');
-    } catch {
-      showToast('লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'error');
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      let message = 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।';
+      if (code === 'auth/unauthorized-domain') {
+        message = 'এই ওয়েবসাইটের ঠিকানায় লগইন এখনো চালু করা হয়নি। কাস্টমার কেয়ারে যোগাযোগ করুন।';
+      } else if (code === 'auth/popup-blocked') {
+        message = 'ব্রাউজার লগইন উইন্ডো আটকে দিয়েছে। পপ-আপ চালু করে আবার চেষ্টা করুন।';
+      }
+      console.error('Sign-in failed:', code ?? error);
+      showToast(message, 'error');
     } finally {
       setSigningIn(false);
     }
