@@ -1,0 +1,393 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Helper Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'masu41454@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidUrlOrAsset(url) {
+      return url is string &&
+        url.size() <= 150000 &&
+        (
+          url == '' ||
+          url.matches('^/src/assets/images/[a-zA-Z0-9_\\-\\.]+$') ||
+          url.matches('^https://.*') ||
+          url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isBdPhone(phone) {
+      return phone is string && phone.size() == 11 && phone.matches('^01[3-9][0-9]{8}$');
+    }
+
+    function isMfsAccount(num) {
+      return num is string && num.size() >= 11 && num.size() <= 12 && num.matches('^01[3-9][0-9]{8,9}$');
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUser(data, uid) {
+      return data.uid is string && data.uid == uid && isValidId(data.uid) &&
+        data.resellerId is string && data.resellerId.size() >= 5 && data.resellerId.size() <= 24 && data.resellerId.matches('^SWD-[0-9A-Z]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 20 &&
+        data.shopName is string && data.shopName.size() <= 80 &&
+        data.role in ['reseller', 'admin'] &&
+        data.profitBalance is number && data.profitBalance >= 0 && data.profitBalance <= 10000000 &&
+        data.totalEarned is number && data.totalEarned >= 0 && data.totalEarned <= 100000000 &&
+        data.totalWithdrawn is number && data.totalWithdrawn >= 0 && data.totalWithdrawn <= 100000000 &&
+        data.ordersCount is number && data.ordersCount >= 0 && data.ordersCount <= 1000000 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, productId) {
+      return data.id is string && data.id == productId && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.category in [
+          'fashion',
+          'cosmetics',
+          'skincare',
+          'jewelry',
+          'bags',
+          'electronics',
+          'home',
+          'leather',
+          'accessories',
+          'baby',
+          'grocery',
+          'sports',
+          'gifts',
+          'other'
+        ] &&
+        data.description is string && data.description.size() <= 800 &&
+        isValidUrlOrAsset(data.imageUrl) &&
+        (!('imageUrls' in data) || (
+          data.imageUrls is list &&
+          data.imageUrls.size() <= 6 &&
+          (data.imageUrls.size() == 0 || (data.imageUrls[0] is string && isValidUrlOrAsset(data.imageUrls[0])))
+        )) &&
+        data.productPrice is number && data.productPrice > 0 && data.productPrice <= 1000000 &&
+        data.resellerPrice is number && data.resellerPrice > 0 && data.resellerPrice <= data.productPrice &&
+        data.stock is number && data.stock >= 0 && data.stock <= 1000000 &&
+        data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 40 &&
+        data.isActive is bool &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.id is string && data.id == orderId && isValidId(data.id) &&
+        data.orderCode is string && data.orderCode.size() >= 5 && data.orderCode.size() <= 30 && data.orderCode.matches('^ORD-[0-9A-Z]+$') &&
+        data.resellerUid is string && isValidId(data.resellerUid) &&
+        data.resellerId is string && data.resellerId.size() >= 5 && data.resellerId.size() <= 24 && data.resellerId.matches('^SWD-[0-9A-Z]+$') &&
+        data.resellerName is string && data.resellerName.size() >= 1 && data.resellerName.size() <= 80 &&
+        data.productId is string && isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+        isValidUrlOrAsset(data.productImageUrl) &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 100 &&
+        data.productPrice is number && data.productPrice > 0 && data.productPrice <= 1000000 &&
+        data.resellerPrice is number && data.resellerPrice > 0 && data.resellerPrice <= data.productPrice &&
+        data.sellingPrice is number && data.sellingPrice >= data.resellerPrice && data.sellingPrice <= 1000000 &&
+        data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 5000 &&
+        data.totalCustomerAmount is number && data.totalCustomerAmount == (data.sellingPrice * data.quantity) + data.deliveryCharge &&
+        data.expectedProfit is number && data.expectedProfit == (data.sellingPrice - data.resellerPrice) * data.quantity &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+        isBdPhone(data.customerPhone) &&
+        data.customerAddress is string && data.customerAddress.size() >= 5 && data.customerAddress.size() <= 260 &&
+        data.customerArea in ['inside_dhaka', 'outside_dhaka'] &&
+        data.note is string && data.note.size() <= 240 &&
+        data.adminNote is string && data.adminNote.size() <= 240 &&
+        data.status in ['pending', 'confirmed', 'shipped', 'completed', 'cancelled'] &&
+        data.profitCredited is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawal(data, withdrawalId) {
+      return data.id is string && data.id == withdrawalId && isValidId(data.id) &&
+        data.withdrawalCode is string && data.withdrawalCode.size() >= 5 && data.withdrawalCode.size() <= 30 && data.withdrawalCode.matches('^WDR-[0-9A-Z]+$') &&
+        data.resellerUid is string && isValidId(data.resellerUid) &&
+        data.resellerId is string && data.resellerId.size() >= 5 && data.resellerId.size() <= 24 && data.resellerId.matches('^SWD-[0-9A-Z]+$') &&
+        data.resellerName is string && data.resellerName.size() >= 1 && data.resellerName.size() <= 80 &&
+        data.method in ['bkash', 'nagad', 'rocket'] &&
+        isMfsAccount(data.accountNumber) &&
+        data.accountType in ['personal', 'agent'] &&
+        data.amount is number && data.amount >= 400 && data.amount <= 50000 &&
+        data.status in ['pending', 'paid', 'rejected'] &&
+        data.trxId is string && data.trxId.size() <= 64 &&
+        data.adminNote is string && data.adminNote.size() <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- /admins/{uid} ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- /users/{uid} ----------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isVerified() && isValidId(uid) && request.auth.uid == uid &&
+        incoming().keys().hasAll([
+          'uid', 'resellerId', 'displayName', 'email', 'phone', 'shopName',
+          'role', 'profitBalance', 'totalEarned', 'totalWithdrawn', 'ordersCount',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'uid', 'resellerId', 'displayName', 'email', 'phone', 'shopName',
+          'role', 'profitBalance', 'totalEarned', 'totalWithdrawn', 'ordersCount',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUser(incoming(), uid) &&
+        incoming().email == request.auth.token.email &&
+        incoming().profitBalance == 0 &&
+        incoming().totalEarned == 0 &&
+        incoming().totalWithdrawn == 0 &&
+        incoming().ordersCount == 0 &&
+        incoming().isActive == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().role == 'reseller' ||
+          (incoming().role == 'admin' && isAdmin())
+        );
+
+      allow update: if isSignedIn() && isVerified() && isValidId(uid) &&
+        isValidUser(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().resellerId == existing().resellerId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Admin can update wallet balances, status, or role metadata
+          isAdmin() ||
+          // Action 1: Owner edits personal display/shop/phone info
+          (
+            isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'shopName', 'updatedAt'])
+          ) ||
+          // Action 2: Owner increments ordersCount by exactly 1 when placing an order
+          (
+            isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ordersCount', 'updatedAt']) &&
+            incoming().ordersCount == existing().ordersCount + 1
+          ) ||
+          // Action 3: Owner decrements profitBalance atomically during a withdrawal request
+          (
+            isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['profitBalance', 'updatedAt']) &&
+            incoming().profitBalance >= 0 &&
+            incoming().profitBalance < existing().profitBalance &&
+            (existing().profitBalance - incoming().profitBalance) >= 400 &&
+            (existing().profitBalance - incoming().profitBalance) <= 50000
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------- /products/{productId} ----------
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+
+      allow create: if isAdmin() && isValidId(productId) &&
+        incoming().keys().hasAll([
+          'id', 'name', 'category', 'description', 'imageUrl',
+          'productPrice', 'resellerPrice', 'stock', 'sku',
+          'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'name', 'category', 'description', 'imageUrl', 'imageUrls',
+          'productPrice', 'resellerPrice', 'stock', 'sku',
+          'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'description', 'imageUrl', 'imageUrls',
+          'productPrice', 'resellerPrice', 'stock', 'sku',
+          'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // ---------- /orders/{orderId} ----------
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerified() &&
+        (existing().resellerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() &&
+        (resource.data.resellerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isVerified() && isValidId(orderId) &&
+        incoming().keys().hasAll([
+          'id', 'orderCode', 'resellerUid', 'resellerId', 'resellerName',
+          'productId', 'productName', 'productImageUrl', 'quantity',
+          'productPrice', 'resellerPrice', 'sellingPrice', 'deliveryCharge',
+          'totalCustomerAmount', 'expectedProfit', 'customerName',
+          'customerPhone', 'customerAddress', 'customerArea',
+          'note', 'adminNote', 'status', 'profitCredited',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'orderCode', 'resellerUid', 'resellerId', 'resellerName',
+          'productId', 'productName', 'productImageUrl', 'quantity',
+          'productPrice', 'resellerPrice', 'sellingPrice', 'deliveryCharge',
+          'totalCustomerAmount', 'expectedProfit', 'customerName',
+          'customerPhone', 'customerAddress', 'customerArea',
+          'note', 'adminNote', 'status', 'profitCredited',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().resellerUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().profitCredited == false &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.resellerId == incoming().resellerId &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        get(/databases/$(database)/documents/products/$(incoming().productId)).data.isActive == true &&
+        get(/databases/$(database)/documents/products/$(incoming().productId)).data.resellerPrice == incoming().resellerPrice &&
+        get(/databases/$(database)/documents/products/$(incoming().productId)).data.productPrice == incoming().productPrice;
+
+      allow update: if isSignedIn() && isVerified() && isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().id == existing().id &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().resellerUid == existing().resellerUid &&
+        incoming().resellerId == existing().resellerId &&
+        incoming().productId == existing().productId &&
+        incoming().resellerPrice == existing().resellerPrice &&
+        incoming().productPrice == existing().productPrice &&
+        incoming().sellingPrice == existing().sellingPrice &&
+        incoming().quantity == existing().quantity &&
+        incoming().expectedProfit == existing().expectedProfit &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Admin updates order status, note, and profitCredited flag (cannot un-credit completed profit)
+          (
+            isAdmin() &&
+            (existing().profitCredited == false || incoming().profitCredited == true) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'profitCredited', 'updatedAt'])
+          ) ||
+          // Reseller can only cancel their own pending order
+          (
+            existing().resellerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().profitCredited == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // ---------- /withdrawals/{withdrawalId} ----------
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && isVerified() &&
+        (existing().resellerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() &&
+        (resource.data.resellerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isVerified() && isValidId(withdrawalId) &&
+        incoming().keys().hasAll([
+          'id', 'withdrawalCode', 'resellerUid', 'resellerId', 'resellerName',
+          'method', 'accountNumber', 'accountType', 'amount', 'status',
+          'trxId', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'withdrawalCode', 'resellerUid', 'resellerId', 'resellerName',
+          'method', 'accountNumber', 'accountType', 'amount', 'status',
+          'trxId', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWithdrawal(incoming(), withdrawalId) &&
+        incoming().resellerUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().trxId == '' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.resellerId == incoming().resellerId &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.profitBalance >= incoming().amount &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.profitBalance ==
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.profitBalance - incoming().amount;
+
+      allow update: if isAdmin() && isValidId(withdrawalId) &&
+        isValidWithdrawal(incoming(), withdrawalId) &&
+        incoming().id == existing().id &&
+        incoming().withdrawalCode == existing().withdrawalCode &&
+        incoming().resellerUid == existing().resellerUid &&
+        incoming().resellerId == existing().resellerId &&
+        incoming().method == existing().method &&
+        incoming().accountNumber == existing().accountNumber &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pending' &&
+        incoming().status in ['paid', 'rejected'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trxId', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}

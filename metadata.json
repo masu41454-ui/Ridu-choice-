@@ -1,0 +1,6 @@
+{
+  "name": "সওদা — রিসেলার কমার্স",
+  "description": "বাংলাদেশি রিসেলারদের জন্য প্রোডাক্ট ক্যাটালগ, রিসেলার প্রাইসিং, অর্ডার ট্র্যাকিং, প্রফিট কার্ড এবং বিকাশ, নগদ ও রকেট উইথড্র প্ল্যাটফর্ম।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

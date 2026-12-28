@@ -1,0 +1,443 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Registry document identifying a platform administrator UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Reseller or admin user profile containing unique reseller ID, contact details, and profit card wallet balance.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resellerId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 24,
+          "pattern": "^SWD-[0-9A-Z]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "shopName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["reseller", "admin"]
+        },
+        "profitBalance": {
+          "type": "number"
+        },
+        "totalEarned": {
+          "type": "number"
+        },
+        "totalWithdrawn": {
+          "type": "number"
+        },
+        "ordersCount": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "resellerId",
+        "displayName",
+        "email",
+        "phone",
+        "shopName",
+        "role",
+        "profitBalance",
+        "totalEarned",
+        "totalWithdrawn",
+        "ordersCount",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product managed by admin with both retail product price and wholesale reseller price.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "fashion",
+            "cosmetics",
+            "skincare",
+            "jewelry",
+            "bags",
+            "electronics",
+            "home",
+            "leather",
+            "accessories",
+            "baby",
+            "grocery",
+            "sports",
+            "gifts",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 150000
+        },
+        "imageUrls": {
+          "type": "array",
+          "description": "Up to 6 gallery image URLs or compressed data URIs."
+        },
+        "productPrice": {
+          "type": "number"
+        },
+        "resellerPrice": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "description",
+        "imageUrl",
+        "productPrice",
+        "resellerPrice",
+        "stock",
+        "sku",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Reseller customer order referencing a catalog product with calculated profit credited upon completion.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderCode": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 30,
+          "pattern": "^ORD-[0-9A-Z]+$"
+        },
+        "resellerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resellerId": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^SWD-[0-9A-Z]+$"
+        },
+        "resellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "productImageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "productPrice": {
+          "type": "number"
+        },
+        "resellerPrice": {
+          "type": "number"
+        },
+        "sellingPrice": {
+          "type": "number"
+        },
+        "deliveryCharge": {
+          "type": "number"
+        },
+        "totalCustomerAmount": {
+          "type": "number"
+        },
+        "expectedProfit": {
+          "type": "number"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^01[3-9][0-9]{8}$"
+        },
+        "customerAddress": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 260
+        },
+        "customerArea": {
+          "type": "string",
+          "enum": ["inside_dhaka", "outside_dhaka"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "shipped", "completed", "cancelled"]
+        },
+        "profitCredited": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "orderCode",
+        "resellerUid",
+        "resellerId",
+        "resellerName",
+        "productId",
+        "productName",
+        "productImageUrl",
+        "quantity",
+        "productPrice",
+        "resellerPrice",
+        "sellingPrice",
+        "deliveryCharge",
+        "totalCustomerAmount",
+        "expectedProfit",
+        "customerName",
+        "customerPhone",
+        "customerAddress",
+        "customerArea",
+        "note",
+        "adminNote",
+        "status",
+        "profitCredited",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Reseller profit withdrawal request supporting bKash, Nagad, and Rocket payouts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "withdrawalCode": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 30,
+          "pattern": "^WDR-[0-9A-Z]+$"
+        },
+        "resellerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resellerId": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^SWD-[0-9A-Z]+$"
+        },
+        "resellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bkash", "nagad", "rocket"]
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 12,
+          "pattern": "^01[3-9][0-9]{8,9}$"
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["personal", "agent"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid", "rejected"]
+        },
+        "trxId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "withdrawalCode",
+        "resellerUid",
+        "resellerId",
+        "resellerName",
+        "method",
+        "accountNumber",
+        "accountType",
+        "amount",
+        "status",
+        "trxId",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Trusted administrator UIDs."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Reseller and admin profiles with unique reseller IDs and profit card balances."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalog products displaying retail product price and wholesale reseller price."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Reseller customer orders with validated wholesale cost and calculated profit."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "Profit withdrawal requests to bKash, Nagad, or Rocket."
+    }
+  }
+}
