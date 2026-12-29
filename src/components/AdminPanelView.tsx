@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useState } from 'react';
 import {
+  Bell,
   Download,
   FileText,
   ImagePlus,
@@ -17,13 +18,19 @@ import {
   PRESET_PRODUCT_IMAGES,
   Product,
   ProductCategory,
+  ResellerNotice,
   ResellerOrder,
+  StoreBanner,
   UserProfile,
   WITHDRAW_STATUS_META,
   WithdrawalRequest,
 } from '../types/models';
 import { formatBDT, formatDateTimeBn } from '../lib/format';
-import { SaveProductInput } from '../lib/firestoreService';
+import {
+  SaveBannerInput,
+  SaveNoticeInput,
+  SaveProductInput,
+} from '../lib/firestoreService';
 import { compressGalleryImage } from '../lib/imageCompressor';
 import {
   downloadCatalogPdf,
@@ -31,13 +38,22 @@ import {
 } from '../lib/pdfGenerator';
 import { ProductImage } from './ProductImage';
 
-type AdminTab = 'overview' | 'products' | 'orders' | 'withdrawals' | 'resellers';
+type AdminTab =
+  | 'overview'
+  | 'products'
+  | 'orders'
+  | 'withdrawals'
+  | 'banners'
+  | 'notices'
+  | 'resellers';
 
 interface AdminPanelViewProps {
   products: Product[];
   orders: ResellerOrder[];
   withdrawals: WithdrawalRequest[];
   resellers: UserProfile[];
+  banners: StoreBanner[];
+  notices: ResellerNotice[];
   loading: boolean;
   onSaveProduct: (input: SaveProductInput) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
@@ -56,6 +72,10 @@ interface AdminPanelViewProps {
   ) => Promise<void>;
   onToggleResellerActive: (uid: string, isActive: boolean) => Promise<void>;
   onPreviewReceipt: (order: ResellerOrder) => void;
+  onSaveBanner: (input: SaveBannerInput) => Promise<void>;
+  onDeleteBanner: (bannerId: string) => Promise<void>;
+  onSaveNotice: (input: SaveNoticeInput) => Promise<void>;
+  onDeleteNotice: (noticeId: string) => Promise<void>;
 }
 
 const CATEGORIES: ProductCategory[] = [
@@ -93,6 +113,8 @@ export function AdminPanelView({
   orders,
   withdrawals,
   resellers,
+  banners,
+  notices,
   loading,
   onSaveProduct,
   onDeleteProduct,
@@ -102,6 +124,10 @@ export function AdminPanelView({
   onResolveWithdrawal,
   onToggleResellerActive,
   onPreviewReceipt,
+  onSaveBanner,
+  onDeleteBanner,
+  onSaveNotice,
+  onDeleteNotice,
 }: AdminPanelViewProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -121,6 +147,24 @@ export function AdminPanelView({
   const [trxDrafts, setTrxDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+
+  // Banner editor state
+  const [bannerTitle, setBannerTitle] = useState('');
+  const [bannerSubtitle, setBannerSubtitle] = useState('');
+  const [bannerImageUrl, setBannerImageUrl] = useState('');
+  const [bannerActive, setBannerActive] = useState(true);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [savingBanner, setSavingBanner] = useState(false);
+  const [bannerError, setBannerError] = useState('');
+
+  // Notice editor state
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeMessage, setNoticeMessage] = useState('');
+  const [noticeImageUrl, setNoticeImageUrl] = useState('');
+  const [noticeActive, setNoticeActive] = useState(true);
+  const [uploadingNoticeImg, setUploadingNoticeImg] = useState(false);
+  const [savingNotice, setSavingNotice] = useState(false);
+  const [noticeError, setNoticeError] = useState('');
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
   const pendingWithdrawalsCount = withdrawals.filter(
@@ -332,11 +376,97 @@ export function AdminPanelView({
     }
   };
 
+  const handleBannerPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBannerError('');
+    setUploadingBanner(true);
+    try {
+      const compressed = await compressGalleryImage(file, { maxDimension: 1120 });
+      setBannerImageUrl(compressed);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'ব্যানার ছবি আপলোড হয়নি।');
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
+
+  const handleBannerSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBannerError('');
+    if (!bannerImageUrl.trim()) {
+      setBannerError('ব্যানারের জন্য একটি ছবি আপলোড বা লিংক দিন।');
+      return;
+    }
+    setSavingBanner(true);
+    try {
+      await onSaveBanner({
+        title: bannerTitle.trim(),
+        subtitle: bannerSubtitle.trim(),
+        imageUrl: bannerImageUrl.trim(),
+        isActive: bannerActive,
+      });
+      setBannerTitle('');
+      setBannerSubtitle('');
+      setBannerImageUrl('');
+      setBannerActive(true);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'ব্যানার সেভ করা যায়নি।');
+    } finally {
+      setSavingBanner(false);
+    }
+  };
+
+  const handleNoticePhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setNoticeError('');
+    setUploadingNoticeImg(true);
+    try {
+      const compressed = await compressGalleryImage(file, { maxDimension: 820 });
+      setNoticeImageUrl(compressed);
+    } catch (err) {
+      setNoticeError(err instanceof Error ? err.message : 'ছবি প্রসেস হয়নি।');
+    } finally {
+      setUploadingNoticeImg(false);
+    }
+  };
+
+  const handleNoticeSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setNoticeError('');
+    if (noticeTitle.trim().length < 2 || noticeMessage.trim().length < 2) {
+      setNoticeError('নোটিশের শিরোনাম ও বিস্তারিত বার্তা লিখুন।');
+      return;
+    }
+    setSavingNotice(true);
+    try {
+      await onSaveNotice({
+        title: noticeTitle.trim(),
+        message: noticeMessage.trim(),
+        imageUrl: noticeImageUrl.trim(),
+        isActive: noticeActive,
+      });
+      setNoticeTitle('');
+      setNoticeMessage('');
+      setNoticeImageUrl('');
+      setNoticeActive(true);
+    } catch (err) {
+      setNoticeError(err instanceof Error ? err.message : 'নোটিশ পাঠানো যায়নি।');
+    } finally {
+      setSavingNotice(false);
+    }
+  };
+
   const tabItems: Array<{ id: AdminTab; label: string }> = [
     { id: 'overview', label: 'সারসংক্ষেপ' },
     { id: 'products', label: `পণ্যসমূহ (${products.length})` },
     { id: 'orders', label: `অর্ডার (${pendingOrdersCount})` },
     { id: 'withdrawals', label: `উইথড্র (${pendingWithdrawalsCount})` },
+    { id: 'banners', label: `ব্যানার (${banners.length})` },
+    { id: 'notices', label: `নোটিশ (${notices.length})` },
     { id: 'resellers', label: `রিসেলার (${resellers.length})` },
   ];
 
@@ -913,15 +1043,370 @@ export function AdminPanelView({
             </div>
           )}
 
+          {/* ---------- Banners Tab ---------- */}
+          {tab === 'banners' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <form
+                onSubmit={(e) => void handleBannerSubmit(e)}
+                className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+              >
+                <h2 className="text-base font-bold text-slate-900">
+                  নতুন ব্যানার যোগ করুন
+                </h2>
+                <p className="text-xs text-slate-500">
+                  স্টোরফ্রন্টের মূল অংশে অফার ও ক্যাম্পেইন ব্যানার হিসেবে প্রদর্শিত হবে।
+                </p>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    ব্যানার শিরোনাম (ঐচ্ছিক)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.BANNER_TITLE_MAX}
+                    value={bannerTitle}
+                    onChange={(e) => setBannerTitle(e.target.value)}
+                    placeholder="যেমন: ঈদ স্পেশাল রিসেলার অফার"
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    উপ-শিরোনাম (ঐচ্ছিক)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.BANNER_SUBTITLE_MAX}
+                    value={bannerSubtitle}
+                    onChange={(e) => setBannerSubtitle(e.target.value)}
+                    placeholder="যেমন: প্রতিটি পণ্যে বাড়তি কমিশন পান"
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    ব্যানার ছবি *
+                  </label>
+                  {bannerImageUrl && (
+                    <div className="relative aspect-[16/9] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                      <ProductImage src={bannerImageUrl} alt="ব্যানার প্রিভিউ" />
+                      <button
+                        type="button"
+                        onClick={() => setBannerImageUrl('')}
+                        aria-label="ছবি মুছুন"
+                        className="absolute top-2 right-2 p-1 rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 border-2 border-dashed border-[#047857]/40 bg-emerald-50/50 hover:bg-emerald-50 text-[#047857] text-xs font-semibold rounded-lg cursor-pointer">
+                    <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {uploadingBanner
+                        ? 'ছবি প্রসেস হচ্ছে...'
+                        : 'ফোন গ্যালারি থেকে ব্যানার আপলোড করুন'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingBanner}
+                      onChange={(e) => void handleBannerPhoto(e)}
+                      className="sr-only"
+                    />
+                  </label>
+                  <input
+                    type="url"
+                    value={bannerImageUrl.startsWith('data:') ? '' : bannerImageUrl}
+                    onChange={(e) => setBannerImageUrl(e.target.value)}
+                    placeholder="অথবা https://... ব্যানার লিংক দিন"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#047857]"
+                  />
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bannerActive}
+                    onChange={(e) => setBannerActive(e.target.checked)}
+                    className="w-4 h-4 accent-[#047857]"
+                  />
+                  <span>স্টোরফ্রন্টে সক্রিয় রাখুন</span>
+                </label>
+
+                {bannerError && (
+                  <p className="text-xs font-medium text-rose-700" role="alert">
+                    {bannerError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={savingBanner || uploadingBanner}
+                  className="w-full py-2.5 px-4 bg-[#047857] hover:bg-[#065F46] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+                >
+                  {savingBanner ? 'যোগ হচ্ছে...' : 'ব্যানার প্রকাশ করুন'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                {banners.length === 0 ? (
+                  <p className="p-10 text-center text-sm text-slate-500">
+                    এখনো কোনো কাস্টম ব্যানার যোগ করা হয়নি।
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-200">
+                    {banners.map((b) => (
+                      <div
+                        key={b.id}
+                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="w-24 h-14 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                            <ProductImage src={b.imageUrl} alt={b.title || 'ব্যানার'} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 truncate">
+                              {b.title || 'শিরোনামহীন ব্যানার'}
+                            </p>
+                            {b.subtitle && (
+                              <p className="text-xs text-slate-500 truncate">
+                                {b.subtitle}
+                              </p>
+                            )}
+                            <p className="text-[11px] font-medium mt-0.5">
+                              <span
+                                className={
+                                  b.isActive ? 'text-emerald-700' : 'text-slate-500'
+                                }
+                              >
+                                {b.isActive ? 'সক্রিয়' : 'বন্ধ'}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onSaveBanner({
+                                id: b.id,
+                                title: b.title,
+                                subtitle: b.subtitle,
+                                imageUrl: b.imageUrl,
+                                isActive: !b.isActive,
+                              })
+                            }
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium rounded-lg whitespace-nowrap"
+                          >
+                            {b.isActive ? 'বন্ধ করুন' : 'চালু করুন'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteBanner(b.id)}
+                            aria-label="ব্যানার মুছুন"
+                            className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ---------- Notices Tab ---------- */}
+          {tab === 'notices' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <form
+                onSubmit={(e) => void handleNoticeSubmit(e)}
+                className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#047857]" aria-hidden="true" />
+                  <h2 className="text-base font-bold text-slate-900">
+                    রিসেলারদের জন্য অফার নোটিশ পাঠান
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500">
+                  এখান থেকে ছবিসহ অফার বা জরুরি নোটিশ দিলে সকল রিসেলারের ফোনে সরাসরি পৌঁছে যাবে।
+                </p>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    নোটিশের শিরোনাম *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={FIELD_LIMITS.NOTICE_TITLE_MAX}
+                    value={noticeTitle}
+                    onChange={(e) => setNoticeTitle(e.target.value)}
+                    placeholder="যেমন: আজ রাত ১২টা পর্যন্ত বিশেষ অফার!"
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    বিস্তারিত বার্তা *
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    maxLength={FIELD_LIMITS.NOTICE_MESSAGE_MAX}
+                    value={noticeMessage}
+                    onChange={(e) => setNoticeMessage(e.target.value)}
+                    placeholder="অফার বা ঘোষণার বিস্তারিত তথ্য লিখুন..."
+                    className="w-full px-3.5 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    নোটিশের ছবি (ঐচ্ছিক)
+                  </label>
+                  {noticeImageUrl && (
+                    <div className="relative aspect-[16/9] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                      <ProductImage src={noticeImageUrl} alt="নোটিশ ছবি" />
+                      <button
+                        type="button"
+                        onClick={() => setNoticeImageUrl('')}
+                        aria-label="ছবি মুছুন"
+                        className="absolute top-2 right-2 p-1 rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 border-2 border-dashed border-[#047857]/40 bg-emerald-50/50 hover:bg-emerald-50 text-[#047857] text-xs font-semibold rounded-lg cursor-pointer">
+                    <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {uploadingNoticeImg
+                        ? 'ছবি প্রসেস হচ্ছে...'
+                        : 'গ্যালারি থেকে নোটিশের ছবি যোগ করুন'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingNoticeImg}
+                      onChange={(e) => void handleNoticePhoto(e)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={noticeActive}
+                    onChange={(e) => setNoticeActive(e.target.checked)}
+                    className="w-4 h-4 accent-[#047857]"
+                  />
+                  <span>সকল রিসেলারের কাছে লাইভ পাঠান</span>
+                </label>
+
+                {noticeError && (
+                  <p className="text-xs font-medium text-rose-700" role="alert">
+                    {noticeError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={savingNotice || uploadingNoticeImg}
+                  className="w-full py-2.5 px-4 bg-[#047857] hover:bg-[#065F46] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+                >
+                  {savingNotice ? 'পাঠানো হচ্ছে...' : 'সকল রিসেলারকে নোটিশ পাঠান'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                {notices.length === 0 ? (
+                  <p className="p-10 text-center text-sm text-slate-500">
+                    এখনো কোনো নোটিশ পাঠানো হয়নি।
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-200">
+                    {notices.map((n) => (
+                      <div
+                        key={n.id}
+                        className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          {n.imageUrl && (
+                            <div className="w-20 h-16 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                              <ProductImage src={n.imageUrl} alt={n.title} />
+                            </div>
+                          )}
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-sm font-semibold text-slate-900">
+                              {n.title}
+                            </p>
+                            <p className="text-xs text-slate-600 line-clamp-2">
+                              {n.message}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {formatDateTimeBn(n.createdAt)} ·{' '}
+                              <span
+                                className={
+                                  n.isActive
+                                    ? 'text-emerald-700 font-semibold'
+                                    : 'text-slate-500'
+                                }
+                              >
+                                {n.isActive ? 'সক্রিয়' : 'বন্ধ'}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onSaveNotice({
+                                id: n.id,
+                                title: n.title,
+                                message: n.message,
+                                imageUrl: n.imageUrl,
+                                isActive: !n.isActive,
+                              })
+                            }
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium rounded-lg whitespace-nowrap"
+                          >
+                            {n.isActive ? 'বন্ধ করুন' : 'চালু করুন'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteNotice(n.id)}
+                            aria-label="নোটিশ মুছুন"
+                            className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* ---------- Resellers Tab ---------- */}
           {tab === 'resellers' && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[760px]">
+                <table className="w-full text-left border-collapse min-w-[820px]">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                       <th className="py-3.5 px-4">রিসেলার ও আইডি</th>
-                      <th className="py-3.5 px-4">ইমেইল ও ফোন</th>
+                      <th className="py-3.5 px-4">ফোন ও WhatsApp</th>
                       <th className="py-3.5 px-4 text-right">অর্ডার</th>
                       <th className="py-3.5 px-4 text-right">কার্ড ব্যালেন্স</th>
                       <th className="py-3.5 px-4 text-right">মোট আয়</th>
@@ -933,19 +1418,43 @@ export function AdminPanelView({
                     {resellers.map((r) => (
                       <tr key={r.uid} className="hover:bg-slate-50/70">
                         <td className="py-3.5 px-4">
-                          <p className="font-semibold text-slate-900">
-                            {r.displayName}
-                          </p>
-                          <p className="font-mono text-xs text-slate-500 tabular-nums">
-                            {r.resellerId} ·{' '}
-                            {r.role === 'admin' ? 'অ্যাডমিন' : 'রিসেলার'}
-                          </p>
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center text-xs font-bold text-slate-500">
+                              {r.photoUrl ? (
+                                <img
+                                  src={r.photoUrl}
+                                  alt={r.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                r.displayName.slice(0, 1)
+                              )}
+                            </div>
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {r.displayName}
+                                {r.shopName ? (
+                                  <span className="text-xs font-normal text-slate-500 ml-1.5">
+                                    ({r.shopName})
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="font-mono text-xs text-slate-500 tabular-nums">
+                                {r.resellerId} ·{' '}
+                                {r.role === 'admin' ? 'অ্যাডমিন' : 'রিসেলার'}
+                              </p>
+                            </div>
+                          </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <p className="text-xs text-slate-700">{r.email}</p>
-                          <p className="text-xs text-slate-500 font-mono">
-                            {r.phone || '—'}
+                          <p className="text-xs text-slate-800 font-mono tabular-nums">
+                            ফোন: {r.phone || '—'}
                           </p>
+                          <p className="text-xs text-[#047857] font-mono tabular-nums">
+                            WA: {r.whatsapp || '—'}
+                          </p>
+                          <p className="text-[11px] text-slate-500">{r.email}</p>
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-800">
                           {r.ordersCount}

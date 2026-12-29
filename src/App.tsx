@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { Bell, X } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
 import {
   cancelPendingOrderByReseller,
+  deleteBannerByAdmin,
+  deleteNoticeByAdmin,
   deleteProductByAdmin,
   ensureUserProfile,
+  fetchAllNoticesForAdmin,
   fetchAllOrdersForAdmin,
   fetchAllResellersForAdmin,
   fetchAllWithdrawalsForAdmin,
+  fetchBanners,
   fetchProducts,
   fetchResellerOrders,
   fetchResellerWithdrawals,
@@ -15,22 +20,30 @@ import {
   placeResellerOrder,
   requestProfitWithdrawal,
   resolveWithdrawalByAdmin,
+  saveBannerByAdmin,
+  SaveBannerInput,
+  saveNoticeByAdmin,
+  SaveNoticeInput,
   saveProductByAdmin,
   SaveProductInput,
   seedSampleProductsByAdmin,
+  subscribeActiveNotices,
   toggleResellerActiveByAdmin,
   updateOrderStatusByAdmin,
   updateUserProfileInfo,
 } from './lib/firestoreService';
 import {
   ADMIN_EMAIL,
+  BD_PHONE_REGEX,
   BRAND_LOGO_URL,
   BRAND_NAME,
   BRAND_TAGLINE,
   CustomerArea,
   OrderStatus,
   Product,
+  ResellerNotice,
   ResellerOrder,
+  StoreBanner,
   SUPPORT_NOTE,
   SUPPORT_WHATSAPP,
   SUPPORT_WHATSAPP_URL,
@@ -50,10 +63,36 @@ import { AdminPanelView } from './components/AdminPanelView';
 import { AuthGateCard } from './components/AuthGateCard';
 import { ReceiptPreviewModal } from './components/ReceiptPreviewModal';
 import { CustomerCareView } from './components/CustomerCareView';
+import { NoticeCenterModal } from './components/NoticeCenterModal';
+import { ResellerProfileModal } from './components/ResellerProfileModal';
 
 interface ToastState {
   message: string;
   tone: 'success' | 'error';
+}
+
+const SEEN_NOTICES_KEY = 'ridu_seen_notices_v1';
+const PUSHED_NOTICES_KEY = 'ridu_pushed_notices_v1';
+
+function readStoredIds(key: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredIds(key: string, ids: string[]): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(ids.slice(0, 60)));
+  } catch {
+    // ignore storage limits
+  }
 }
 
 function SowdaApp() {
@@ -64,8 +103,24 @@ function SowdaApp() {
   const [signingIn, setSigningIn] = useState(false);
 
   const [publicProducts, setPublicProducts] = useState<Product[]>([]);
+  const [publicBanners, setPublicBanners] = useState<StoreBanner[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [seedingProducts, setSeedingProducts] = useState(false);
+
+  // Real-time Offer & Announcement Notices
+  const [activeNotices, setActiveNotices] = useState<ResellerNotice[]>([]);
+  const [seenNoticeIds, setSeenNoticeIds] = useState<string[]>(() =>
+    readStoredIds(SEEN_NOTICES_KEY)
+  );
+  const [noticeModalOpen, setNoticeModalOpen] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? window.Notification.permission
+      : 'unsupported'
+  );
+  const initialNoticeLoadRef = useRef(true);
 
   const [resellerOrders, setResellerOrders] = useState<ResellerOrder[]>([]);
   const [resellerWithdrawals, setResellerWithdrawals] = useState<
@@ -80,6 +135,8 @@ function SowdaApp() {
     []
   );
   const [adminResellers, setAdminResellers] = useState<UserProfile[]>([]);
+  const [adminBanners, setAdminBanners] = useState<StoreBanner[]>([]);
+  const [adminNotices, setAdminNotices] = useState<ResellerNotice[]>([]);
   const [loadingAdminData, setLoadingAdminData] = useState(false);
 
   const [selectedProductForOrder, setSelectedProductForOrder] =
@@ -103,11 +160,52 @@ function SowdaApp() {
         firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase())
   );
 
+  const needsProfileCompletion = Boolean(
+    firebaseUser &&
+      userProfile &&
+      !isAdmin &&
+      (!BD_PHONE_REGEX.test((userProfile.phone || '').trim()) ||
+        !BD_PHONE_REGEX.test((userProfile.whatsapp || '').trim()) ||
+        !(userProfile.photoUrl || '').trim())
+  );
+
+  const unreadNotices = useMemo(
+    () => activeNotices.filter((n) => !seenNoticeIds.includes(n.id)),
+    [activeNotices, seenNoticeIds]
+  );
+
+  const latestUnreadNotice = unreadNotices[0] || null;
+
+  const markNoticeIdsSeen = useCallback((ids: string[]) => {
+    setSeenNoticeIds((prev) => {
+      const next = Array.from(new Set([...ids, ...prev]));
+      writeStoredIds(SEEN_NOTICES_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const handleRequestNotificationPermission = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const result = await window.Notification.requestPermission();
+      setNotificationPermission(result);
+      if (result === 'granted') {
+        showToast('ফোনে নোটিফিকেশন অ্যালার্ট চালু হয়েছে।');
+      }
+    } catch {
+      // ignore inside restricted browsers
+    }
+  }, [showToast]);
+
   const loadPublicProducts = useCallback(async () => {
     setLoadingProducts(true);
     try {
-      const list = await fetchProducts(true);
+      const [list, bannerList] = await Promise.all([
+        fetchProducts(true),
+        fetchBanners(true),
+      ]);
       setPublicProducts(list);
+      setPublicBanners(bannerList);
     } catch {
       showToast('পণ্য তালিকা লোড করতে সমস্যা হয়েছে।', 'error');
     } finally {
@@ -139,16 +237,20 @@ function SowdaApp() {
   const loadAdminWorkspace = useCallback(async () => {
     setLoadingAdminData(true);
     try {
-      const [prods, ords, wdrs, users] = await Promise.all([
+      const [prods, ords, wdrs, users, bnrs, ntcs] = await Promise.all([
         fetchProducts(false),
         fetchAllOrdersForAdmin(),
         fetchAllWithdrawalsForAdmin(),
         fetchAllResellersForAdmin(),
+        fetchBanners(false),
+        fetchAllNoticesForAdmin(),
       ]);
       setAdminProducts(prods);
       setAdminOrders(ords);
       setAdminWithdrawals(wdrs);
       setAdminResellers(users);
+      setAdminBanners(bnrs);
+      setAdminNotices(ntcs);
     } catch {
       showToast('অ্যাডমিন প্যানেলের তথ্য লোড করা যায়নি।', 'error');
     } finally {
@@ -156,10 +258,48 @@ function SowdaApp() {
     }
   }, [showToast]);
 
-  // Initial public catalog load
+  // Initial public catalog & banners load
   useEffect(() => {
     void loadPublicProducts();
   }, [loadPublicProducts]);
+
+  // Live subscription to active notices (delivers immediately to all connected phones)
+  useEffect(() => {
+    const unsubscribe = subscribeActiveNotices((list) => {
+      setActiveNotices(list);
+
+      const alreadyPushed = readStoredIds(PUSHED_NOTICES_KEY);
+      const unpushed = list.filter((n) => !alreadyPushed.includes(n.id));
+      if (unpushed.length > 0) {
+        writeStoredIds(PUSHED_NOTICES_KEY, [
+          ...unpushed.map((n) => n.id),
+          ...alreadyPushed,
+        ]);
+
+        if (!initialNoticeLoadRef.current) {
+          showToast(`নতুন নোটিশ: ${unpushed[0].title}`);
+        }
+
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          window.Notification.permission === 'granted'
+        ) {
+          try {
+            const latest = unpushed[0];
+            new window.Notification(`${BRAND_NAME}: ${latest.title}`, {
+              body: latest.message,
+              icon: latest.imageUrl || BRAND_LOGO_URL,
+            });
+          } catch {
+            // ignore notification API errors in restricted contexts
+          }
+        }
+      }
+      initialNoticeLoadRef.current = false;
+    });
+    return unsubscribe;
+  }, [showToast]);
 
   // Auth listener
   useEffect(() => {
@@ -179,6 +319,8 @@ function SowdaApp() {
         setAdminOrders([]);
         setAdminWithdrawals([]);
         setAdminResellers([]);
+        setAdminBanners([]);
+        setAdminNotices([]);
       }
       setAuthReady(true);
     });
@@ -207,8 +349,19 @@ function SowdaApp() {
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('সফলভাবে লগইন হয়েছে।');
-    } catch {
-      showToast('লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'error');
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        showToast(
+          `এই ডোমেইনে (${window.location.hostname}) লগইন অনুমোদিত নয়। Firebase Authorized domains চেক করুন।`,
+          'error'
+        );
+      } else {
+        showToast('লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'error');
+      }
     } finally {
       setSigningIn(false);
     }
@@ -287,12 +440,18 @@ function SowdaApp() {
   const handleUpdateProfile = async (payload: {
     displayName: string;
     phone: string;
+    whatsapp: string;
     shopName: string;
+    photoUrl: string;
   }) => {
     if (!firebaseUser) return;
     await updateUserProfileInfo(firebaseUser.uid, payload);
-    showToast('প্রোফাইল তথ্য সংরক্ষণ করা হয়েছে।');
-    await loadResellerWorkspace(firebaseUser.uid);
+    const updated = await getUserProfileByUid(firebaseUser.uid);
+    if (updated) setUserProfile(updated);
+    showToast('প্রোফাইল তথ্য ও ছবি সংরক্ষণ করা হয়েছে।');
+    if (activeView === 'orders' || activeView === 'wallet') {
+      await loadResellerWorkspace(firebaseUser.uid);
+    }
   };
 
   // Admin handlers
@@ -392,6 +551,44 @@ function SowdaApp() {
     }
   };
 
+  const handleSaveBanner = async (input: SaveBannerInput) => {
+    if (!firebaseUser || !isAdmin) return;
+    await saveBannerByAdmin(firebaseUser.uid, input);
+    showToast(input.id ? 'ব্যানার আপডেট হয়েছে।' : 'নতুন ব্যানার প্রকাশিত হয়েছে।');
+    await Promise.all([loadPublicProducts(), loadAdminWorkspace()]);
+  };
+
+  const handleDeleteBanner = async (bannerId: string) => {
+    if (!isAdmin) return;
+    try {
+      await deleteBannerByAdmin(bannerId);
+      showToast('ব্যানার মুছে ফেলা হয়েছে।');
+      await Promise.all([loadPublicProducts(), loadAdminWorkspace()]);
+    } catch {
+      showToast('ব্যানার মুছতে সমস্যা হয়েছে।', 'error');
+    }
+  };
+
+  const handleSaveNotice = async (input: SaveNoticeInput) => {
+    if (!firebaseUser || !isAdmin) return;
+    await saveNoticeByAdmin(firebaseUser.uid, input);
+    showToast(
+      input.id ? 'নোটিশ আপডেট হয়েছে।' : 'নতুন নোটিশ সকল রিসেলারের কাছে পাঠানো হয়েছে।'
+    );
+    await loadAdminWorkspace();
+  };
+
+  const handleDeleteNotice = async (noticeId: string) => {
+    if (!isAdmin) return;
+    try {
+      await deleteNoticeByAdmin(noticeId);
+      showToast('নোটিশ মুছে ফেলা হয়েছে।');
+      await loadAdminWorkspace();
+    } catch {
+      showToast('নোটিশ মুছতে সমস্যা হয়েছে।', 'error');
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#0F172A]">
       <Header
@@ -403,12 +600,47 @@ function SowdaApp() {
         onSignIn={() => void handleSignIn()}
         onSignOut={() => void handleSignOut()}
         authLoading={!authReady}
+        unreadNoticesCount={unreadNotices.length}
+        onOpenNotices={() => setNoticeModalOpen(true)}
       />
+
+      {/* Slim dismissible announcement bar when an unread offer notice exists */}
+      {latestUnreadNotice && (
+        <div className="bg-slate-900 text-white border-b border-slate-800 print:hidden">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setNoticeModalOpen(true)}
+              className="flex items-center gap-2 min-w-0 text-left hover:underline"
+            >
+              <Bell className="w-3.5 h-3.5 text-[#F5E1A4] shrink-0" aria-hidden="true" />
+              <span className="font-semibold text-[#F5E1A4] shrink-0">
+                নতুন নোটিশ:
+              </span>
+              <span className="truncate text-slate-100">
+                {latestUnreadNotice.title}
+              </span>
+              <span className="text-emerald-300 font-semibold whitespace-nowrap shrink-0 ml-1">
+                দেখুন →
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label="নোটিশ ব্যানার বন্ধ করুন"
+              onClick={() => markNoticeIdsSeen([latestUnreadNotice.id])}
+              className="p-1 text-slate-400 hover:text-white rounded shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1">
         {activeView === 'storefront' && (
           <StorefrontView
             products={publicProducts}
+            banners={publicBanners}
             loading={loadingProducts}
             isAdmin={isAdmin}
             isSignedIn={Boolean(firebaseUser)}
@@ -497,6 +729,8 @@ function SowdaApp() {
               orders={adminOrders}
               withdrawals={adminWithdrawals}
               resellers={adminResellers}
+              banners={adminBanners}
+              notices={adminNotices}
               loading={loadingAdminData}
               onSaveProduct={handleSaveProduct}
               onDeleteProduct={handleDeleteProduct}
@@ -506,12 +740,39 @@ function SowdaApp() {
               onResolveWithdrawal={handleAdminResolveWithdrawal}
               onToggleResellerActive={handleToggleResellerActive}
               onPreviewReceipt={setReceiptOrder}
+              onSaveBanner={handleSaveBanner}
+              onDeleteBanner={handleDeleteBanner}
+              onSaveNotice={handleSaveNotice}
+              onDeleteNotice={handleDeleteNotice}
             />
           ))}
       </main>
 
+      {/* Mandatory Reseller Profile Completion Gate (Phone, WhatsApp, Photo) */}
+      {needsProfileCompletion && userProfile && (
+        <ResellerProfileModal
+          profile={userProfile}
+          mandatory
+          onSave={handleUpdateProfile}
+        />
+      )}
+
+      {/* Offer & Announcement Notice Center Modal */}
+      {noticeModalOpen && (
+        <NoticeCenterModal
+          notices={activeNotices}
+          seenIds={seenNoticeIds}
+          notificationPermission={notificationPermission}
+          onRequestNotificationPermission={handleRequestNotificationPermission}
+          onMarkAllSeen={() =>
+            markNoticeIdsSeen(activeNotices.map((n) => n.id))
+          }
+          onClose={() => setNoticeModalOpen(false)}
+        />
+      )}
+
       {/* Order Modal */}
-      {selectedProductForOrder && userProfile && (
+      {selectedProductForOrder && userProfile && !needsProfileCompletion && (
         <OrderModal
           product={selectedProductForOrder}
           reseller={userProfile}

@@ -1,4 +1,4 @@
-const MAX_DIMENSION = 560;
+const DEFAULT_MAX_DIMENSION = 560;
 const MAX_DATA_URL_LENGTH = 135000;
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -25,17 +25,21 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function compressGalleryImage(file: File): Promise<string> {
+export async function compressGalleryImage(
+  file: File,
+  options?: { maxDimension?: number }
+): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('শুধুমাত্র ছবি ফাইল (JPG, PNG, WebP) নির্বাচন করুন।');
   }
 
+  const maxDimension = options?.maxDimension ?? DEFAULT_MAX_DIMENSION;
   const rawDataUrl = await readFileAsDataUrl(file);
   const img = await loadImage(rawDataUrl);
 
   const scale = Math.min(
     1,
-    MAX_DIMENSION / Math.max(img.width || 1, img.height || 1)
+    maxDimension / Math.max(img.width || 1, img.height || 1)
   );
   const targetWidth = Math.max(1, Math.round(img.width * scale));
   const targetHeight = Math.max(1, Math.round(img.height * scale));

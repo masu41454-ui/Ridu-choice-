@@ -65,7 +65,9 @@ service cloud.firestore {
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.phone is string && data.phone.size() <= 20 &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 20)) &&
         data.shopName is string && data.shopName.size() <= 80 &&
+        (!('photoUrl' in data) || isValidUrlOrAsset(data.photoUrl)) &&
         data.role in ['reseller', 'admin'] &&
         data.profitBalance is number && data.profitBalance >= 0 && data.profitBalance <= 10000000 &&
         data.totalEarned is number && data.totalEarned >= 0 && data.totalEarned <= 100000000 &&
@@ -157,6 +159,28 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidBanner(data, bannerId) {
+      return data.id is string && data.id == bannerId && isValidId(data.id) &&
+        data.title is string && data.title.size() <= 100 &&
+        data.subtitle is string && data.subtitle.size() <= 200 &&
+        isValidUrlOrAsset(data.imageUrl) && data.imageUrl.size() > 0 &&
+        data.isActive is bool &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotice(data, noticeId) {
+      return data.id is string && data.id == noticeId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 800 &&
+        isValidUrlOrAsset(data.imageUrl) &&
+        data.isActive is bool &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---------- /admins/{uid} ----------
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
@@ -176,9 +200,9 @@ service cloud.firestore {
           'isActive', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'uid', 'resellerId', 'displayName', 'email', 'phone', 'shopName',
-          'role', 'profitBalance', 'totalEarned', 'totalWithdrawn', 'ordersCount',
-          'isActive', 'createdAt', 'updatedAt'
+          'uid', 'resellerId', 'displayName', 'email', 'phone', 'whatsapp',
+          'shopName', 'photoUrl', 'role', 'profitBalance', 'totalEarned',
+          'totalWithdrawn', 'ordersCount', 'isActive', 'createdAt', 'updatedAt'
         ]) &&
         isValidUser(incoming(), uid) &&
         incoming().email == request.auth.token.email &&
@@ -204,10 +228,10 @@ service cloud.firestore {
         (
           // Admin can update wallet balances, status, or role metadata
           isAdmin() ||
-          // Action 1: Owner edits personal display/shop/phone info
+          // Action 1: Owner edits personal display/shop/phone/whatsapp/photo info
           (
             isOwner(uid) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'shopName', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'whatsapp', 'shopName', 'photoUrl', 'updatedAt'])
           ) ||
           // Action 2: Owner increments ordersCount by exactly 1 when placing an order
           (
@@ -388,6 +412,70 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trxId', 'adminNote', 'updatedAt']);
 
       allow delete: if false;
+    }
+
+    // ---------- /banners/{bannerId} ----------
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+
+      allow create: if isAdmin() && isValidId(bannerId) &&
+        incoming().keys().hasAll([
+          'id', 'title', 'subtitle', 'imageUrl', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'title', 'subtitle', 'imageUrl', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidBanner(incoming(), bannerId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(bannerId) &&
+        isValidBanner(incoming(), bannerId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'imageUrl', 'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    // ---------- /notices/{noticeId} ----------
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId);
+      allow list: if true;
+
+      allow create: if isAdmin() && isValidId(noticeId) &&
+        incoming().keys().hasAll([
+          'id', 'title', 'message', 'imageUrl', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'title', 'message', 'imageUrl', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidNotice(incoming(), noticeId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(noticeId) &&
+        isValidNotice(incoming(), noticeId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'message', 'imageUrl', 'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(noticeId);
     }
   }
 }

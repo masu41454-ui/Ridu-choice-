@@ -1,6 +1,15 @@
-import { FormEvent, useMemo, useState } from 'react';
-import { Check, Copy, CreditCard, Download, FileText, Wallet } from 'lucide-react';
+import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
 import {
+  Check,
+  Copy,
+  Download,
+  FileText,
+  ImagePlus,
+  UserCheck,
+  Wallet,
+} from 'lucide-react';
+import {
+  BD_PHONE_REGEX,
   BRAND_LOGO_URL,
   BRAND_NAME,
   FIELD_LIMITS,
@@ -14,6 +23,7 @@ import {
   WithdrawalRequest,
 } from '../types/models';
 import { formatBDT, formatDateTimeBn } from '../lib/format';
+import { compressGalleryImage } from '../lib/imageCompressor';
 import {
   downloadWalletStatementPdf,
   downloadWithdrawalReceiptPdf,
@@ -33,7 +43,9 @@ interface WalletViewProps {
   onUpdateProfile: (payload: {
     displayName: string;
     phone: string;
+    whatsapp: string;
     shopName: string;
+    photoUrl: string;
   }) => Promise<void>;
 }
 
@@ -64,6 +76,10 @@ export function WalletView({
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [shopName, setShopName] = useState(profile.shopName);
   const [phone, setPhone] = useState(profile.phone);
+  const [whatsapp, setWhatsapp] = useState(profile.whatsapp || '');
+  const [photoUrl, setPhotoUrl] = useState(profile.photoUrl || '');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
   const handleDownloadStatement = async () => {
@@ -157,15 +173,55 @@ export function WalletView({
     }
   };
 
+  const handleProfilePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProfileError('');
+    setUploadingPhoto(true);
+    try {
+      const compressed = await compressGalleryImage(file, { maxDimension: 360 });
+      setPhotoUrl(compressed);
+    } catch (err) {
+      setProfileError(
+        err instanceof Error ? err.message : 'ছবি আপলোড করতে সমস্যা হয়েছে।'
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim()) return;
+    setProfileError('');
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    const cleanWa = whatsapp.trim().replace(/\D/g, '');
+
+    if (displayName.trim().length < 2) {
+      setProfileError('আপনার পূর্ণ নাম লিখুন।');
+      return;
+    }
+    if (!BD_PHONE_REGEX.test(cleanPhone)) {
+      setProfileError('সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন।');
+      return;
+    }
+    if (!BD_PHONE_REGEX.test(cleanWa)) {
+      setProfileError('সঠিক ১১ ডিজিটের WhatsApp নম্বর দিন।');
+      return;
+    }
+    if (!photoUrl.trim()) {
+      setProfileError('আপনার প্রোফাইল ছবি যুক্ত করা বাধ্যতামূলক।');
+      return;
+    }
+
     setSavingProfile(true);
     try {
       await onUpdateProfile({
         displayName: displayName.trim(),
         shopName: shopName.trim(),
-        phone: phone.trim(),
+        phone: cleanPhone,
+        whatsapp: cleanWa,
+        photoUrl: photoUrl.trim(),
       });
       setEditingProfile(false);
     } finally {
@@ -203,6 +259,9 @@ export function WalletView({
               setDisplayName(profile.displayName);
               setShopName(profile.shopName);
               setPhone(profile.phone);
+              setWhatsapp(profile.whatsapp || '');
+              setPhotoUrl(profile.photoUrl || '');
+              setProfileError('');
               setEditingProfile((v) => !v);
             }}
             className="px-4 py-2 bg-white border border-slate-300 hover:border-slate-400 text-slate-800 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -216,112 +275,242 @@ export function WalletView({
       {editingProfile && (
         <form
           onSubmit={(e) => void handleSaveProfile(e)}
-          className="bg-white border border-slate-200 rounded-xl p-6 grid grid-cols-1 sm:grid-cols-4 gap-4 items-end"
+          className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
         >
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              আপনার নাম
-            </label>
-            <input
-              type="text"
-              required
-              maxLength={FIELD_LIMITS.DISPLAY_NAME_MAX}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
-            />
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="w-16 h-16 rounded-xl overflow-hidden border-2 border-[#D4AF37]/70 bg-slate-100 shrink-0 flex items-center justify-center">
+              {photoUrl ? (
+                <img
+                  src={photoUrl}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-[11px] text-slate-400">ছবি নেই</span>
+              )}
+            </div>
+            <div>
+              <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer transition-colors">
+                <ImagePlus className="w-4 h-4 text-[#047857]" aria-hidden="true" />
+                <span>
+                  {uploadingPhoto ? 'প্রসেস হচ্ছে...' : 'গ্যালারি থেকে ছবি পরিবর্তন করুন'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingPhoto}
+                  onChange={(e) => void handleProfilePhotoUpload(e)}
+                  className="sr-only"
+                />
+              </label>
+              <p className="text-[11px] text-slate-500 mt-1">
+                প্রফিট কার্ডে দেখানোর জন্য ছবি, মোবাইল ও WhatsApp নম্বর বাধ্যতামূলক।
+              </p>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              দোকান বা পেজের নাম
-            </label>
-            <input
-              type="text"
-              maxLength={FIELD_LIMITS.SHOP_NAME_MAX}
-              value={shopName}
-              onChange={(e) => setShopName(e.target.value)}
-              placeholder="যেমন: আলিফ শপ"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
-            />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                আপনার নাম *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={FIELD_LIMITS.DISPLAY_NAME_MAX}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                দোকান বা পেজের নাম
+              </label>
+              <input
+                type="text"
+                maxLength={FIELD_LIMITS.SHOP_NAME_MAX}
+                value={shopName}
+                onChange={(e) => setShopName(e.target.value)}
+                placeholder="যেমন: আলিফ শপ"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#047857]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                মোবাইল নম্বর *
+              </label>
+              <input
+                type="tel"
+                required
+                maxLength={11}
+                value={phone}
+                onChange={(e) =>
+                  setPhone(e.target.value.replace(/\D/g, '').slice(0, 11))
+                }
+                placeholder="017XXXXXXXX"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#047857]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                WhatsApp নম্বর *
+              </label>
+              <input
+                type="tel"
+                required
+                maxLength={11}
+                value={whatsapp}
+                onChange={(e) =>
+                  setWhatsapp(e.target.value.replace(/\D/g, '').slice(0, 11))
+                }
+                placeholder="018XXXXXXXX"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#047857]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingProfile || uploadingPhoto}
+              className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
+            >
+              {savingProfile ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
+            </button>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              মোবাইল নম্বর
-            </label>
-            <input
-              type="tel"
-              maxLength={12}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 12))}
-              placeholder="017XXXXXXXX"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#047857]"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={savingProfile}
-            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60"
-          >
-            {savingProfile ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
-          </button>
+
+          {profileError && (
+            <p className="text-xs font-medium text-rose-700" role="alert">
+              {profileError}
+            </p>
+          )}
         </form>
       )}
 
       {/* Main Split: Digital Reseller Card + Withdraw Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Digital Profit Card + Metrics */}
+        {/* Left: Premium Digital Profit Card + Metrics */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="relative overflow-hidden rounded-2xl bg-[#0F172A] text-white p-7 sm:p-8 shadow-sm">
-            {/* Subtle geometric sheen */}
+          <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-br from-[#090F1D] via-[#111827] to-[#0B1726] text-white p-6 sm:p-7 shadow-lg">
+            {/* Refined gold & emerald atmospheric sheen */}
             <div
               aria-hidden="true"
-              className="absolute -right-20 -top-24 w-72 h-72 rounded-full bg-[#047857]/25 blur-3xl pointer-events-none"
+              className="absolute -right-16 -top-20 w-72 h-72 rounded-full bg-[#D4AF37]/15 blur-3xl pointer-events-none"
             />
             <div
               aria-hidden="true"
-              className="absolute -left-16 -bottom-24 w-64 h-64 rounded-full bg-slate-700/30 blur-3xl pointer-events-none"
+              className="absolute -left-20 -bottom-24 w-72 h-72 rounded-full bg-[#047857]/20 blur-3xl pointer-events-none"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#D4AF37]/70 to-transparent"
             />
 
-            <div className="relative flex items-start justify-between gap-4 mb-10">
-              <div className="flex items-center gap-3">
+            {/* Top Row: Left Brand Logo + Name, Right Reseller Photo */}
+            <div className="relative flex items-center justify-between gap-4 mb-7">
+              <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={BRAND_LOGO_URL}
                   alt={BRAND_NAME}
-                  className="w-11 h-11 rounded-full object-cover border border-[#D4AF37] bg-black shrink-0"
+                  className="w-12 h-12 rounded-full object-cover border-2 border-[#D4AF37] bg-black shrink-0 shadow-sm"
                 />
-                <div>
-                  <p className="text-xs text-slate-300 tracking-wider">
-                    {BRAND_NAME} · রিসেলার প্রফিট কার্ড
+                <div className="min-w-0">
+                  <p
+                    className="text-base sm:text-lg font-bold tracking-wider text-[#F5E1A4] truncate"
+                    style={{ fontFamily: '"Cinzel", "Hind Siliguri", serif' }}
+                  >
+                    {BRAND_NAME}
                   </p>
-                  <p className="text-base font-semibold text-white mt-0.5">
-                    {profile.shopName || profile.displayName}
+                  <p className="text-[11px] text-slate-300 tracking-wide">
+                    রিসেলার প্রফিট কার্ড
                   </p>
                 </div>
               </div>
-              <CreditCard
-                className="w-6 h-6 text-slate-300 stroke-[1.5]"
-                aria-hidden="true"
-              />
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="w-14 h-14 rounded-xl overflow-hidden border-2 border-[#D4AF37]/80 bg-slate-800 flex items-center justify-center shadow-sm">
+                  {profile.photoUrl ? (
+                    <img
+                      src={profile.photoUrl}
+                      alt={profile.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <UserCheck
+                      className="w-6 h-6 text-[#F5E1A4]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+              </div>
             </div>
 
-            <div className="relative mb-9">
-              <p className="text-xs text-slate-400 mb-1">উত্তোলনযোগ্য ব্যালেন্স</p>
-              <p className="font-mono text-4xl sm:text-[42px] font-semibold tracking-tight tabular-nums text-white">
-                {formatBDT(profile.profitBalance)}
-              </p>
-            </div>
-
-            <div className="relative pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+            {/* Balance & Metallic EMV Chip */}
+            <div className="relative flex items-end justify-between gap-4 mb-7 pb-6 border-b border-white/10">
               <div>
-                <p className="text-[11px] text-slate-400 mb-0.5">রিসেলার আইডি</p>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm sm:text-base font-medium tracking-wider tabular-nums text-white">
+                <p className="text-xs text-slate-300 mb-1">
+                  উত্তোলনযোগ্য প্রফিট ব্যালেন্স
+                </p>
+                <p className="font-mono text-3xl sm:text-[40px] leading-none font-semibold tracking-tight tabular-nums text-white">
+                  {formatBDT(profile.profitBalance)}
+                </p>
+              </div>
+
+              {/* Custom gold card chip SVG */}
+              <svg
+                width="42"
+                height="30"
+                viewBox="0 0 42 30"
+                fill="none"
+                aria-hidden="true"
+                className="shrink-0 opacity-90"
+              >
+                <rect
+                  x="0.75"
+                  y="0.75"
+                  width="40.5"
+                  height="28.5"
+                  rx="5.25"
+                  fill="url(#chipGrad)"
+                  stroke="#F5E1A4"
+                  strokeOpacity="0.6"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M14 1V29M28 1V29M1 10.5H14M1 19.5H14M28 10.5H41M28 19.5H41"
+                  stroke="#785A18"
+                  strokeOpacity="0.55"
+                  strokeWidth="1.1"
+                />
+                <defs>
+                  <linearGradient
+                    id="chipGrad"
+                    x1="0"
+                    y1="0"
+                    x2="42"
+                    y2="30"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop stopColor="#F5E1A4" />
+                    <stop offset="0.5" stopColor="#D4AF37" />
+                    <stop offset="1" stopColor="#A67C1E" />
+                  </linearGradient>
+                </defs>
+              </svg>
+            </div>
+
+            {/* Reseller Identity Details Grid */}
+            <div className="relative grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3.5 text-xs">
+              <div>
+                <p className="text-[11px] text-slate-400">রিসেলার আইডি</p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="font-mono text-sm font-semibold tracking-wider tabular-nums text-[#F5E1A4]">
                     {profile.resellerId}
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleCopyId()}
-                    className="p-1.5 text-slate-300 hover:text-white rounded transition-colors"
+                    className="p-1 text-slate-300 hover:text-white rounded transition-colors"
                     aria-label="রিসেলার আইডি কপি করুন"
                     title="কপি করুন"
                   >
@@ -333,10 +522,39 @@ export function WalletView({
                   </button>
                 </div>
               </div>
-              <div className="text-right">
-                <p className="text-[11px] text-slate-400 mb-0.5">মোট অর্ডার</p>
-                <p className="font-mono text-base font-semibold tabular-nums text-white">
-                  {profile.ordersCount}
+
+              <div>
+                <p className="text-[11px] text-slate-400">রিসেলার নাম</p>
+                <p className="text-sm font-semibold text-white mt-0.5 truncate">
+                  {profile.displayName}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] text-slate-400">দোকান / পেজ নাম</p>
+                <p className="text-sm font-medium text-slate-100 mt-0.5 truncate">
+                  {profile.shopName || 'নির্ধারিত নয়'}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] text-slate-400">মোবাইল নম্বর</p>
+                <p className="font-mono text-sm text-slate-100 tabular-nums mt-0.5">
+                  {profile.phone || '—'}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] text-slate-400">WhatsApp নম্বর</p>
+                <p className="font-mono text-sm text-emerald-300 tabular-nums mt-0.5">
+                  {profile.whatsapp || '—'}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] text-slate-400">মোট অর্ডার</p>
+                <p className="font-mono text-sm font-semibold text-white tabular-nums mt-0.5">
+                  {profile.ordersCount} টি
                 </p>
               </div>
             </div>

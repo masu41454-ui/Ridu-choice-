@@ -39,13 +39,37 @@ export interface UserProfile {
   displayName: string;
   email: string;
   phone: string;
+  whatsapp?: string;
   shopName: string;
+  photoUrl?: string;
   role: UserRole;
   profitBalance: number;
   totalEarned: number;
   totalWithdrawn: number;
   ordersCount: number;
   isActive: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface StoreBanner {
+  id: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  isActive: boolean;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ResellerNotice {
+  id: string;
+  title: string;
+  message: string;
+  imageUrl: string;
+  isActive: boolean;
+  createdBy: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -131,6 +155,10 @@ export const FIELD_LIMITS = {
   MIN_WITHDRAW: 400,
   MAX_WITHDRAW: 50000,
   MAX_QTY: 100,
+  BANNER_TITLE_MAX: 100,
+  BANNER_SUBTITLE_MAX: 200,
+  NOTICE_TITLE_MAX: 120,
+  NOTICE_MESSAGE_MAX: 800,
 } as const;
 
 export const BD_PHONE_REGEX = /^01[3-9][0-9]{8}$/;

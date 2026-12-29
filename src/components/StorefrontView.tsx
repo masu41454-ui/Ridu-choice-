@@ -1,5 +1,16 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, Download, Search, ShoppingBag, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  ImageDown,
+  Search,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import {
   BRAND_LOGO_URL,
   BRAND_NAME,
@@ -8,8 +19,10 @@ import {
   Product,
   ProductCategory,
   SAMPLE_SEED_PRODUCTS,
+  StoreBanner,
 } from '../types/models';
 import { formatBDT } from '../lib/format';
+import { copyTextSafely, downloadImageFile } from '../lib/imageDownload';
 import { downloadCatalogPdf } from '../lib/pdfGenerator';
 import { productMatchesSearch } from '../lib/smartSearch';
 import { ProductGalleryModal } from './ProductGalleryModal';
@@ -17,6 +30,7 @@ import { ProductImage } from './ProductImage';
 
 interface StorefrontViewProps {
   products: Product[];
+  banners: StoreBanner[];
   loading: boolean;
   isAdmin: boolean;
   isSignedIn: boolean;
@@ -48,6 +62,7 @@ const ALL_CATEGORIES: Array<'all' | ProductCategory> = [
 
 export function StorefrontView({
   products,
+  banners,
   loading,
   isAdmin,
   isSignedIn,
@@ -66,6 +81,26 @@ export function StorefrontView({
   const [galleryProduct, setGalleryProduct] = useState<
     (Product & { isPreview?: boolean }) | null
   >(null);
+  const [bannerIdx, setBannerIdx] = useState(0);
+  const [copiedCardKey, setCopiedCardKey] = useState<string | null>(null);
+  const [savingCardId, setSavingCardId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBannerIdx(0);
+  }, [banners.length]);
+
+  useEffect(() => {
+    if (banners.length <= 1) return;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+
+    const timer = window.setInterval(() => {
+      setBannerIdx((i) => (i + 1) % banners.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [banners.length]);
 
   const isPreviewMode = !loading && products.length === 0;
 
@@ -145,11 +180,76 @@ export function StorefrontView({
           </div>
 
           <div className="lg:col-span-7 relative rounded-xl overflow-hidden bg-slate-200 min-h-[280px] sm:min-h-[360px] lg:min-h-[400px]">
-            <ProductImage
-              src={HERO_BANNER_IMAGE}
-              alt={`${BRAND_NAME} ক্যাটালগের প্রিমিয়াম পণ্যসমূহ`}
-              className="w-full h-full object-cover lg:h-full"
-            />
+            {banners.length > 0 ? (
+              <>
+                <ProductImage
+                  src={banners[bannerIdx]?.imageUrl || HERO_BANNER_IMAGE}
+                  alt={banners[bannerIdx]?.title || `${BRAND_NAME} ব্যানার`}
+                  className="w-full h-full object-cover lg:h-full"
+                />
+                {(banners[bannerIdx]?.title || banners[bannerIdx]?.subtitle) && (
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5 sm:p-6 text-white">
+                    {banners[bannerIdx].title && (
+                      <p className="text-lg sm:text-xl font-bold tracking-tight">
+                        {banners[bannerIdx].title}
+                      </p>
+                    )}
+                    {banners[bannerIdx].subtitle && (
+                      <p className="text-xs sm:text-sm text-slate-200 mt-1">
+                        {banners[bannerIdx].subtitle}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {banners.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="আগের ব্যানার"
+                      onClick={() =>
+                        setBannerIdx(
+                          (i) => (i - 1 + banners.length) % banners.length
+                        )
+                      }
+                      className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-sm"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="পরের ব্যানার"
+                      onClick={() =>
+                        setBannerIdx((i) => (i + 1) % banners.length)
+                      }
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-sm"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <div className="absolute top-3 right-3 flex items-center gap-1.5 bg-black/40 px-2.5 py-1.5 rounded-full">
+                      {banners.map((b, idx) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          aria-label={`ব্যানার ${idx + 1}`}
+                          onClick={() => setBannerIdx(idx)}
+                          className={`h-2 rounded-full transition-all ${
+                            idx === bannerIdx
+                              ? 'w-5 bg-white'
+                              : 'w-2 bg-white/55 hover:bg-white/80'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <ProductImage
+                src={HERO_BANNER_IMAGE}
+                alt={`${BRAND_NAME} ক্যাটালগের প্রিমিয়াম পণ্যসমূহ`}
+                className="w-full h-full object-cover lg:h-full"
+              />
+            )}
           </div>
         </div>
 
@@ -381,9 +481,86 @@ export function StorefrontView({
                     <h3 className="text-[17px] font-semibold text-slate-900 leading-snug mb-2">
                       {product.name}
                     </h3>
-                    <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 mb-5">
+                    <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 mb-4">
                       {product.description}
                     </p>
+
+                    {/* Reseller quick copy & save tools */}
+                    <div className="flex flex-wrap items-center gap-1.5 mb-4">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyTextSafely(product.name);
+                          if (ok) {
+                            setCopiedCardKey(`name-${product.id}`);
+                            window.setTimeout(() => setCopiedCardKey(null), 1600);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0"
+                      >
+                        {copiedCardKey === `name-${product.id}` ? (
+                          <Check className="w-3 h-3 text-[#047857]" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                        )}
+                        <span>
+                          {copiedCardKey === `name-${product.id}`
+                            ? 'নাম কপি হয়েছে'
+                            : 'নাম কপি'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const details = [
+                            product.name,
+                            product.description,
+                            `মূল্য: ${formatBDT(product.productPrice)}`,
+                          ]
+                            .filter(Boolean)
+                            .join('\n');
+                          const ok = await copyTextSafely(details);
+                          if (ok) {
+                            setCopiedCardKey(`desc-${product.id}`);
+                            window.setTimeout(() => setCopiedCardKey(null), 1600);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0"
+                      >
+                        {copiedCardKey === `desc-${product.id}` ? (
+                          <Check className="w-3 h-3 text-[#047857]" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                        )}
+                        <span>
+                          {copiedCardKey === `desc-${product.id}`
+                            ? 'বিবরণ কপি হয়েছে'
+                            : 'বিবরণ কপি'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={savingCardId === product.id}
+                        onClick={async () => {
+                          setSavingCardId(product.id);
+                          try {
+                            await downloadImageFile(product.imageUrl, product.name, 0);
+                          } finally {
+                            setSavingCardId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0 disabled:opacity-60"
+                      >
+                        <ImageDown className="w-3 h-3 text-[#047857]" aria-hidden="true" />
+                        <span>
+                          {savingCardId === product.id
+                            ? 'সেভ হচ্ছে...'
+                            : 'ছবি সেভ'}
+                        </span>
+                      </button>
+                    </div>
 
                     {/* Structured price breakdown pinned to card bottom */}
                     <div className="mt-auto pt-4 border-t border-slate-100 space-y-3">

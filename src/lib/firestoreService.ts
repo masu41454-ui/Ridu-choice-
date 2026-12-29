@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -24,8 +25,10 @@ import {
   OrderStatus,
   Product,
   ProductCategory,
+  ResellerNotice,
   ResellerOrder,
   SAMPLE_SEED_PRODUCTS,
+  StoreBanner,
   UserProfile,
   WithdrawAccountType,
   WithdrawMethod,
@@ -56,13 +59,20 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       .trim()
       .slice(0, FIELD_LIMITS.DISPLAY_NAME_MAX);
 
+    const safePhoto =
+      user.photoURL && user.photoURL.startsWith('https://')
+        ? user.photoURL.slice(0, FIELD_LIMITS.IMAGE_URL_MAX)
+        : '';
+
     const profileData = {
       uid: user.uid,
       resellerId: generateResellerCode(user.uid),
       displayName: safeName,
       email: (user.email || '').slice(0, 160),
       phone: '',
+      whatsapp: '',
       shopName: '',
+      photoUrl: safePhoto,
       role: isAdminUser ? ('admin' as const) : ('reseller' as const),
       profitBalance: 0,
       totalEarned: 0,
@@ -95,14 +105,22 @@ export async function getUserProfileByUid(
 
 export async function updateUserProfileInfo(
   uid: string,
-  payload: { displayName: string; phone: string; shopName: string }
+  payload: {
+    displayName: string;
+    phone: string;
+    whatsapp: string;
+    shopName: string;
+    photoUrl: string;
+  }
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
       displayName: payload.displayName.trim().slice(0, FIELD_LIMITS.DISPLAY_NAME_MAX),
       phone: payload.phone.trim().slice(0, FIELD_LIMITS.PHONE_MAX),
+      whatsapp: payload.whatsapp.trim().slice(0, FIELD_LIMITS.PHONE_MAX),
       shopName: payload.shopName.trim().slice(0, FIELD_LIMITS.SHOP_NAME_MAX),
+      photoUrl: payload.photoUrl.trim().slice(0, FIELD_LIMITS.IMAGE_URL_MAX),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -655,5 +673,186 @@ export async function toggleResellerActiveByAdmin(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// ---------- Storefront Banners ----------
+
+export async function fetchBanners(onlyActive = true): Promise<StoreBanner[]> {
+  const path = 'banners';
+  try {
+    const q = onlyActive
+      ? query(collection(db, path), where('isActive', '==', true), limit(20))
+      : query(collection(db, path), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as StoreBanner)
+      .sort(
+        (a, b) =>
+          (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
+      );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export interface SaveBannerInput {
+  id?: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  isActive: boolean;
+}
+
+export async function saveBannerByAdmin(
+  adminUid: string,
+  input: SaveBannerInput
+): Promise<string> {
+  const bannerId = input.id || generateSafeId('bnr');
+  const path = `banners/${bannerId}`;
+  try {
+    const ref = doc(db, 'banners', bannerId);
+    const title = input.title.trim().slice(0, FIELD_LIMITS.BANNER_TITLE_MAX);
+    const subtitle = input.subtitle.trim().slice(0, FIELD_LIMITS.BANNER_SUBTITLE_MAX);
+    const imageUrl = input.imageUrl.trim().slice(0, FIELD_LIMITS.IMAGE_URL_MAX);
+
+    if (input.id) {
+      await updateDoc(ref, {
+        title,
+        subtitle,
+        imageUrl,
+        isActive: input.isActive,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: bannerId,
+        title,
+        subtitle,
+        imageUrl,
+        isActive: input.isActive,
+        createdBy: adminUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return bannerId;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      input.id ? OperationType.UPDATE : OperationType.CREATE,
+      path
+    );
+  }
+}
+
+export async function deleteBannerByAdmin(bannerId: string): Promise<void> {
+  const path = `banners/${bannerId}`;
+  try {
+    await deleteDoc(doc(db, 'banners', bannerId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Reseller Offer & Announcement Notices ----------
+
+export async function fetchAllNoticesForAdmin(): Promise<ResellerNotice[]> {
+  const path = 'notices';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(40)));
+    return snap.docs
+      .map((d) => d.data() as ResellerNotice)
+      .sort(
+        (a, b) =>
+          (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
+      );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function subscribeActiveNotices(
+  onData: (notices: ResellerNotice[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(
+    collection(db, 'notices'),
+    where('isActive', '==', true),
+    limit(15)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as ResellerNotice)
+        .sort(
+          (a, b) =>
+            (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
+        );
+      onData(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export interface SaveNoticeInput {
+  id?: string;
+  title: string;
+  message: string;
+  imageUrl: string;
+  isActive: boolean;
+}
+
+export async function saveNoticeByAdmin(
+  adminUid: string,
+  input: SaveNoticeInput
+): Promise<string> {
+  const noticeId = input.id || generateSafeId('ntc');
+  const path = `notices/${noticeId}`;
+  try {
+    const ref = doc(db, 'notices', noticeId);
+    const title = input.title.trim().slice(0, FIELD_LIMITS.NOTICE_TITLE_MAX);
+    const message = input.message.trim().slice(0, FIELD_LIMITS.NOTICE_MESSAGE_MAX);
+    const imageUrl = input.imageUrl.trim().slice(0, FIELD_LIMITS.IMAGE_URL_MAX);
+
+    if (input.id) {
+      await updateDoc(ref, {
+        title,
+        message,
+        imageUrl,
+        isActive: input.isActive,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: noticeId,
+        title,
+        message,
+        imageUrl,
+        isActive: input.isActive,
+        createdBy: adminUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return noticeId;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      input.id ? OperationType.UPDATE : OperationType.CREATE,
+      path
+    );
+  }
+}
+
+export async function deleteNoticeByAdmin(noticeId: string): Promise<void> {
+  const path = `notices/${noticeId}`;
+  try {
+    await deleteDoc(doc(db, 'notices', noticeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
