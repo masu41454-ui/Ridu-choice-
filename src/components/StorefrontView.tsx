@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
-  ImageDown,
   Search,
   ShoppingBag,
   X,
@@ -22,7 +19,6 @@ import {
   StoreBanner,
 } from '../types/models';
 import { formatBDT } from '../lib/format';
-import { copyTextSafely, downloadImageFile } from '../lib/imageDownload';
 import { downloadCatalogPdf } from '../lib/pdfGenerator';
 import { productMatchesSearch } from '../lib/smartSearch';
 import { ProductGalleryModal } from './ProductGalleryModal';
@@ -82,8 +78,6 @@ export function StorefrontView({
     (Product & { isPreview?: boolean }) | null
   >(null);
   const [bannerIdx, setBannerIdx] = useState(0);
-  const [copiedCardKey, setCopiedCardKey] = useState<string | null>(null);
-  const [savingCardId, setSavingCardId] = useState<string | null>(null);
 
   useEffect(() => {
     setBannerIdx(0);
@@ -390,17 +384,16 @@ export function StorefrontView({
 
         {/* Loading skeleton */}
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-            {[1, 2, 3].map((idx) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+            {[1, 2, 3, 4, 5, 6].map((idx) => (
               <div
                 key={idx}
                 className="bg-white border border-slate-200 rounded-xl overflow-hidden animate-pulse"
               >
-                <div className="aspect-[4/3] bg-slate-200" />
-                <div className="p-5 space-y-3">
-                  <div className="h-3 w-24 bg-slate-200 rounded" />
-                  <div className="h-5 w-3/4 bg-slate-200 rounded" />
-                  <div className="h-10 w-full bg-slate-100 rounded" />
+                <div className="aspect-square bg-slate-200" />
+                <div className="p-2.5 sm:p-3 space-y-2">
+                  <div className="h-3.5 w-4/5 bg-slate-200 rounded" />
+                  <div className="h-3 w-1/2 bg-slate-100 rounded" />
                 </div>
               </div>
             ))}
@@ -419,188 +412,40 @@ export function StorefrontView({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-            {filteredProducts.map((product) => {
-              const profitPerUnit = Math.max(
-                0,
-                product.productPrice - product.resellerPrice
-              );
-              const outOfStock = product.stock <= 0;
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+            {filteredProducts.map((product) => (
+              <button
+                key={product.id}
+                type="button"
+                onClick={() => setGalleryProduct(product)}
+                aria-label={`${product.name} এর ছবি ও বিস্তারিত দেখুন`}
+                className="group bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl overflow-hidden flex flex-col text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#047857]"
+              >
+                <div className="aspect-square w-full bg-slate-100 overflow-hidden">
+                  <ProductImage
+                    src={product.imageUrl}
+                    alt={product.name}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                  />
+                </div>
 
-              const galleryCount =
-                product.imageUrls && product.imageUrls.length > 0
-                  ? product.imageUrls.length
-                  : 1;
-
-              return (
-                <article
-                  key={product.id}
-                  className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setGalleryProduct(product)}
-                    className="aspect-[4/3] bg-slate-100 overflow-hidden block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#047857]"
-                    aria-label={`${product.name} এর ছবি ও বিস্তারিত দেখুন`}
-                  >
-                    <ProductImage
-                      src={product.imageUrl}
-                      alt={product.name}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  </button>
-
-                  <div className="p-5 flex flex-col flex-1">
-                    {/* Clean unboxed metadata */}
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mb-1.5">
-                      <span>{CATEGORY_LABELS[product.category]}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">
-                        {outOfStock ? 'স্টক শেষ' : `স্টক ${product.stock}`}
+                <div className="p-2.5 sm:p-3 w-full">
+                  <h3 className="text-[13px] sm:text-sm font-medium text-slate-900 truncate leading-snug">
+                    {product.name}
+                  </h3>
+                  <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+                    <span className="text-[13px] sm:text-sm font-bold text-slate-900">
+                      {formatBDT(product.resellerPrice)}
+                    </span>
+                    {product.productPrice > product.resellerPrice && (
+                      <span className="text-[11px] sm:text-xs text-rose-500 line-through">
+                        {formatBDT(product.productPrice)}
                       </span>
-                      {galleryCount > 1 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <button
-                            type="button"
-                            onClick={() => setGalleryProduct(product)}
-                            className="text-[#047857] hover:underline font-medium tabular-nums"
-                          >
-                            {galleryCount}টি ছবি
-                          </button>
-                        </>
-                      )}
-                      {product.isPreview && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>নমুনা</span>
-                        </>
-                      )}
-                    </div>
-
-                    <h3 className="text-[17px] font-semibold text-slate-900 leading-snug mb-2">
-                      {product.name}
-                    </h3>
-                    <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 mb-4">
-                      {product.description}
-                    </p>
-
-                    {/* Reseller quick copy & save tools */}
-                    <div className="flex flex-wrap items-center gap-1.5 mb-4">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await copyTextSafely(product.name);
-                          if (ok) {
-                            setCopiedCardKey(`name-${product.id}`);
-                            window.setTimeout(() => setCopiedCardKey(null), 1600);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0"
-                      >
-                        {copiedCardKey === `name-${product.id}` ? (
-                          <Check className="w-3 h-3 text-[#047857]" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3 h-3 text-slate-500" aria-hidden="true" />
-                        )}
-                        <span>
-                          {copiedCardKey === `name-${product.id}`
-                            ? 'নাম কপি হয়েছে'
-                            : 'নাম কপি'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const details = [
-                            product.name,
-                            product.description,
-                            `মূল্য: ${formatBDT(product.productPrice)}`,
-                          ]
-                            .filter(Boolean)
-                            .join('\n');
-                          const ok = await copyTextSafely(details);
-                          if (ok) {
-                            setCopiedCardKey(`desc-${product.id}`);
-                            window.setTimeout(() => setCopiedCardKey(null), 1600);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0"
-                      >
-                        {copiedCardKey === `desc-${product.id}` ? (
-                          <Check className="w-3 h-3 text-[#047857]" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3 h-3 text-slate-500" aria-hidden="true" />
-                        )}
-                        <span>
-                          {copiedCardKey === `desc-${product.id}`
-                            ? 'বিবরণ কপি হয়েছে'
-                            : 'বিবরণ কপি'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={savingCardId === product.id}
-                        onClick={async () => {
-                          setSavingCardId(product.id);
-                          try {
-                            await downloadImageFile(product.imageUrl, product.name, 0);
-                          } finally {
-                            setSavingCardId(null);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0 disabled:opacity-60"
-                      >
-                        <ImageDown className="w-3 h-3 text-[#047857]" aria-hidden="true" />
-                        <span>
-                          {savingCardId === product.id
-                            ? 'সেভ হচ্ছে...'
-                            : 'ছবি সেভ'}
-                        </span>
-                      </button>
-                    </div>
-
-                    {/* Structured price breakdown pinned to card bottom */}
-                    <div className="mt-auto pt-4 border-t border-slate-100 space-y-3">
-                      <div className="grid grid-cols-3 gap-2 text-sm">
-                        <div>
-                          <p className="text-xs text-slate-500">প্রোডাক্ট প্রাইস</p>
-                          <p className="font-mono font-medium text-slate-600 tabular-nums mt-0.5">
-                            {formatBDT(product.productPrice)}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-xs text-slate-500">রিসেলার প্রাইস</p>
-                          <p className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
-                            {formatBDT(product.resellerPrice)}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-xs text-[#047857]">প্রতি পিস লাভ</p>
-                          <p className="font-mono font-semibold text-[#047857] tabular-nums mt-0.5">
-                            +{formatBDT(profitPerUnit)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        disabled={outOfStock || Boolean(product.isPreview)}
-                        onClick={() => onSelectProduct(product)}
-                        className="w-full py-2.5 px-4 bg-[#047857] hover:bg-[#065F46] text-white text-sm font-semibold rounded-lg transition-colors disabled:bg-slate-200 disabled:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#047857] focus-visible:ring-offset-2"
-                      >
-                        {product.isPreview
-                          ? 'প্রকাশের অপেক্ষায়'
-                          : outOfStock
-                          ? 'স্টক শেষ'
-                          : 'অর্ডার করুন'}
-                      </button>
-                    </div>
+                    )}
                   </div>
-                </article>
-              );
-            })}
+                </div>
+              </button>
+            ))}
           </div>
         )}
       </section>

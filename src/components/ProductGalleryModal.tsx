@@ -101,7 +101,7 @@ export function ProductGalleryModal({
       aria-labelledby="gallery-modal-title"
     >
       <div className="bg-white rounded-xl border border-slate-200 w-full max-w-3xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <p className="text-xs text-slate-500">
               {CATEGORY_LABELS[product.category]} · SKU:{' '}
@@ -109,7 +109,7 @@ export function ProductGalleryModal({
             </p>
             <h2
               id="gallery-modal-title"
-              className="text-lg font-bold text-slate-900 truncate"
+              className="text-base sm:text-lg font-bold text-slate-900 truncate"
             >
               {product.name}
             </h2>
@@ -124,7 +124,7 @@ export function ProductGalleryModal({
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+        <div className="p-4 sm:p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Gallery */}
           <div className="md:col-span-7 space-y-3">
             <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 border border-slate-200">

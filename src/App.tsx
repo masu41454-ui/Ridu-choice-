@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  User,
+} from 'firebase/auth';
 import { Bell, X } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
 import {
@@ -344,41 +351,108 @@ function SowdaApp() {
     loadAdminWorkspace,
   ]);
 
+  const formatAuthError = useCallback((err: unknown): { code: string; message: string } => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (code === 'auth/unauthorized-domain') {
+      return {
+        code,
+        message: `এই ডোমেইনে (${window.location.hostname}) লগইন অনুমোদিত নয়। Firebase Authorized domains চেক করুন।`,
+      };
+    }
+    if (code === 'auth/popup-blocked') {
+      return {
+        code,
+        message:
+          'ব্রাউজার লগইন পপ-আপ ব্লক করেছে। অনুগ্রহ করে Pop-ups অনুমতি দিয়ে আবার চেষ্টা করুন।',
+      };
+    }
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      return {
+        code,
+        message: 'লগইন পপ-আপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।',
+      };
+    }
+    if (code === 'auth/network-request-failed') {
+      return {
+        code,
+        message: 'ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
+      };
+    }
+    return {
+      code,
+      message: code
+        ? `লগইন সম্পন্ন হয়নি (${code})। Firebase Console-এ Google লগইন চালু ও ডোমেইন যুক্ত আছে কিনা দেখুন।`
+        : 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।',
+    };
+  }, []);
+
+  // Complete Google Redirect Sign-In if returning from redirect fallback
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          try {
+            window.sessionStorage.removeItem('ridu_redirect_attempt_ts');
+          } catch {
+            // ignore
+          }
+          showToast('সফলভাবে লগইন হয়েছে।');
+        }
+      })
+      .catch((err) => {
+        const { message } = formatAuthError(err);
+        showToast(message, 'error');
+      });
+  }, [formatAuthError, showToast]);
+
   const handleSignIn = async () => {
     setSigningIn(true);
     try {
       await signInWithPopup(auth, googleProvider);
+      try {
+        window.sessionStorage.removeItem('ridu_redirect_attempt_ts');
+      } catch {
+        // ignore
+      }
       showToast('সফলভাবে লগইন হয়েছে।');
     } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (code === 'auth/unauthorized-domain') {
-        showToast(
-          `এই ডোমেইনে (${window.location.hostname}) লগইন অনুমোদিত নয়। Firebase Authorized domains চেক করুন।`,
-          'error'
-        );
-      } else if (code === 'auth/popup-blocked') {
-        showToast(
-          'ব্রাউজার লগইন পপ-আপ ব্লক করেছে। অনুগ্রহ করে Pop-ups অনুমতি দিয়ে আবার চেষ্টা করুন।',
-          'error'
-        );
-      } else if (
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request'
-      ) {
-        showToast('লগইন পপ-আপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।', 'error');
-      } else if (code === 'auth/network-request-failed') {
-        showToast('ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।', 'error');
-      } else {
-        showToast(
-          code
-            ? `লগইন সম্পন্ন হয়নি (${code})। আবার চেষ্টা করুন।`
-            : 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।',
-          'error'
-        );
+      const { code, message } = formatAuthError(err);
+
+      // Mobile browsers or strict popup environments can fail popup RPC with internal-error or popup-blocked
+      if (code === 'auth/popup-blocked' || code === 'auth/internal-error') {
+        let recentlyTriedRedirect = false;
+        try {
+          const lastTs = Number(
+            window.sessionStorage.getItem('ridu_redirect_attempt_ts') || '0'
+          );
+          recentlyTriedRedirect = Date.now() - lastTs < 15000;
+        } catch {
+          recentlyTriedRedirect = false;
+        }
+
+        if (!recentlyTriedRedirect) {
+          try {
+            window.sessionStorage.setItem(
+              'ridu_redirect_attempt_ts',
+              String(Date.now())
+            );
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirectErr) {
+            const formattedRedirect = formatAuthError(redirectErr);
+            showToast(formattedRedirect.message, 'error');
+            return;
+          }
+        }
       }
+
+      showToast(message, 'error');
     } finally {
       setSigningIn(false);
     }
