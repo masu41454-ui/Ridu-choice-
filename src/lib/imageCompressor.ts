@@ -41,36 +41,38 @@ export async function compressGalleryImage(
     1,
     maxDimension / Math.max(img.width || 1, img.height || 1)
   );
-  const targetWidth = Math.max(1, Math.round(img.width * scale));
-  const targetHeight = Math.max(1, Math.round(img.height * scale));
+  let currentWidth = Math.max(1, Math.round(img.width * scale));
+  let currentHeight = Math.max(1, Math.round(img.height * scale));
 
   const canvas = document.createElement('canvas');
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
-
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('ব্রাউজার ছবি প্রসেস করতে পারেনি।');
   }
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, targetWidth, targetHeight);
-  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
   const qualities = [0.74, 0.62, 0.5, 0.38];
-  for (const q of qualities) {
-    const compressed = canvas.toDataURL('image/jpeg', q);
-    if (compressed.length <= MAX_DATA_URL_LENGTH) {
-      return compressed;
+
+  for (let pass = 0; pass < 5; pass++) {
+    canvas.width = currentWidth;
+    canvas.height = currentHeight;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, currentWidth, currentHeight);
+    ctx.drawImage(img, 0, 0, currentWidth, currentHeight);
+
+    for (const q of qualities) {
+      const compressed = canvas.toDataURL('image/jpeg', q);
+      if (compressed.length <= MAX_DATA_URL_LENGTH) {
+        return compressed;
+      }
     }
+
+    currentWidth = Math.max(120, Math.round(currentWidth * 0.72));
+    currentHeight = Math.max(120, Math.round(currentHeight * 0.72));
   }
 
-  // Final smaller resize if still unusually dense
-  canvas.width = Math.max(1, Math.round(targetWidth * 0.7));
-  canvas.height = Math.max(1, Math.round(targetHeight * 0.7));
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-  return canvas.toDataURL('image/jpeg', 0.5);
+  const fallback = canvas.toDataURL('image/jpeg', 0.32);
+  if (fallback.length > 145000) {
+    throw new Error('ছবির আকার অনেক বড়। অনুগ্রহ করে অপেক্ষাকৃত ছোট ছবি দিন।');
+  }
+  return fallback;
 }

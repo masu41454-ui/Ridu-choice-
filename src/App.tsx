@@ -359,8 +359,25 @@ function SowdaApp() {
           `এই ডোমেইনে (${window.location.hostname}) লগইন অনুমোদিত নয়। Firebase Authorized domains চেক করুন।`,
           'error'
         );
+      } else if (code === 'auth/popup-blocked') {
+        showToast(
+          'ব্রাউজার লগইন পপ-আপ ব্লক করেছে। অনুগ্রহ করে Pop-ups অনুমতি দিয়ে আবার চেষ্টা করুন।',
+          'error'
+        );
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        showToast('লগইন পপ-আপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।', 'error');
+      } else if (code === 'auth/network-request-failed') {
+        showToast('ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।', 'error');
       } else {
-        showToast('লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'error');
+        showToast(
+          code
+            ? `লগইন সম্পন্ন হয়নি (${code})। আবার চেষ্টা করুন।`
+            : 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।',
+          'error'
+        );
       }
     } finally {
       setSigningIn(false);

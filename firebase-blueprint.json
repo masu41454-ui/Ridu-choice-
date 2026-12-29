@@ -244,7 +244,7 @@
         },
         "productImageUrl": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 150000
         },
         "quantity": {
           "type": "number"
